@@ -85,6 +85,29 @@ final class RefCollector extends Remapper {
 			}
 
 			@Override
+			public void visitInnerClass(String name, String outerName, String innerName, int access) {
+				// InnerClasses is metadata: it names nested classes of anything used, loads nothing
+				boolean was = inLambda;
+				inLambda = true;
+				super.visitInnerClass(name, outerName, innerName, access);
+				inLambda = was;
+			}
+
+			@Override
+			protected MethodVisitor createMethodRemapper(MethodVisitor mv) {
+				return new org.objectweb.asm.commons.MethodRemapper(Opcodes.ASM9, mv, RefCollector.this) {
+					@Override
+					public void visitInvokeDynamicInsn(String name, String desc, org.objectweb.asm.Handle bsm, Object... args) {
+						// creating a lambda: its types matter only on the path that creates it
+						boolean was = inLambda;
+						inLambda = true;
+						super.visitInvokeDynamicInsn(name, desc, bsm, args);
+						inLambda = was;
+					}
+				};
+			}
+
+			@Override
 			public FieldVisitor visitField(int access, String name, String desc, String sig, Object value) {
 				inLambda = false;
 				return super.visitField(access, name, desc, sig, value);

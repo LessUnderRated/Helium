@@ -23,18 +23,21 @@ startup and every MB of heap ends up as heat. It works the same on PC.
  └──────────────────────────────────────────┘      └─────────────────────────────────────┘
 ```
 
-Status: **working prototype.** Tested on Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API
-0.169.0, Sodium 0.9.4, Lithium 0.26.5, Mod Menu 21.0.2 and FerriteCore 9.0.0, which is 55 mods
-counting Fabric API's modules. All of them bake with 0 errors and run in-world on Zink over
-Vulkan with **no Fabric Loader on the class path**. Measured against Fabric with the same mods:
-**−29% CPU to start the game (−44% with AppCDS), −34% JIT work, −45 MB live heap.** It has not yet
-run on a phone. See [docs/RESULTS.md](docs/RESULTS.md).
+Status: **working prototype.** Tested in-world on Zink over Vulkan, with **no Fabric Loader on the
+class path**, on two Minecraft versions:
 
-| | Fabric + 55 mods | Helium + same mods | Helium + AppCDS |
+* **1.18.2** (Java 17): 69 mods, including Sodium, Lithium, Starlight, FerriteCore, ModernFix,
+  ImmediatelyFast, Entity Culling, MoreCulling, LazyDFU, Krypton and Dynamic FPS.
+* **26.3** (Java 25): 55 mods, including Sodium, Lithium, FerriteCore and Mod Menu.
+
+The mod counts include Fabric API's modules. Both bake with 0 errors. Baking has also run on a
+phone (Galaxy S26, Zalith Launcher 2). See [docs/RESULTS.md](docs/RESULTS.md), and
+[docs/ANDROID-TUNING.md](docs/ANDROID-TUNING.md) for everything else that lowers heat.
+
+| CPU-seconds to start / live heap | Fabric | Helium | Helium + AppCDS |
 |---|---|---|---|
-| CPU-seconds to start | 42.9 | 30.4 | 24.0 |
-| time to loaded | 11.8 s | 9.4 s | 6.2 s |
-| live heap | 235 MB | 190 MB | 189 MB |
+| 1.18.2, 69 mods | 30.6 s / 138 MB | 20.9 s (−32%) / 89 MB | 15.7 s (−49%), Java 21 |
+| 26.3, 55 mods | 42.9 s / 235 MB | 30.4 s (−29%) / 190 MB | 24.0 s (−44%) |
 
 ---
 
