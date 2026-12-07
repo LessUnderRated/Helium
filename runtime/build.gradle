@@ -1,0 +1,12 @@
+// helium-runtime: the only Helium code present when the game runs.
+// Provides the Fabric Loader API on a plain classpath (no custom class loader,
+// no Mixin, no ASM, no remapper) plus the hooks that baked Minecraft classes call.
+dependencies {
+    compileOnly 'com.google.code.gson:gson:2.11.0'   // shipped by Minecraft itself
+    compileOnly 'org.slf4j:slf4j-api:2.0.16'          // shipped by Minecraft itself
+}
+
+jar {
+    archiveBaseName = 'helium-runtime'
+    manifest { attributes('Implementation-Title': 'Helium Runtime', 'Implementation-Version': project.version) }
+}

@@ -1,0 +1,33 @@
+package dev.helium.baker;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** All knobs are system properties so they can be set from any launcher's JVM-arguments box. */
+final class BakeSettings {
+	/** id of the version to create, default "<vanilla id>-helium". */
+	String versionId;
+	/** launcher root holding versions/ and libraries/; default derived from the game jar location. */
+	Path root;
+	/** branding shown in F3 / sent to servers ("" keeps vanilla's). */
+	String branding;
+	/** copy config/ and options.txt into an isolated Helium game dir if absent there. */
+	boolean copyConfig;
+	/** store classes uncompressed: no inflate work when classes load, bigger jars. */
+	boolean storeUncompressed;
+
+	static BakeSettings fromSystemProperties() {
+		BakeSettings s = new BakeSettings();
+		s.versionId = blankToNull(System.getProperty("helium.id"));
+		String root = blankToNull(System.getProperty("helium.root"));
+		s.root = root == null ? null : Paths.get(root);
+		s.branding = System.getProperty("helium.branding", "helium");
+		s.copyConfig = !"false".equals(System.getProperty("helium.copyConfig"));
+		s.storeUncompressed = Boolean.getBoolean("helium.store");
+		return s;
+	}
+
+	private static String blankToNull(String s) {
+		return s == null || s.trim().isEmpty() ? null : s.trim();
+	}
+}

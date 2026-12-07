@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "helium-baker",
+  "version": "${version}",
+  "name": "Helium Baker",
+  "description": "Bakes this Fabric instance (Mixins, access wideners, game patches) into a loader-free Helium version, then exits. Remove it to play on Fabric normally.",
+  "license": "Apache-2.0",
+  "environment": "*",
+  "entrypoints": {
+    "preLaunch": ["dev.helium.baker.HeliumBakerEntrypoint"]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0"
+  }
+}

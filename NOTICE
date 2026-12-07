@@ -1,0 +1,17 @@
+Helium
+Copyright 2026 LessUnderRated
+
+This product includes software developed by FabricMC (https://fabricmc.net/),
+licensed under the Apache License, Version 2.0:
+  runtime/src/main/java/net/fabricmc/api/**
+  runtime/src/main/java/net/fabricmc/loader/api/**
+  runtime/src/main/java/net/fabricmc/loader/util/version/**
+  runtime/src/main/java/net/fabricmc/loader/impl/util/version/**
+  runtime/src/main/java/net/fabricmc/loader/impl/util/DefaultLanguageAdapter.java (modified)
+These files keep their original license headers. The public Fabric Loader API is
+reproduced so that existing Fabric mods link against Helium unchanged.
+
+A baked Helium runtime jar additionally contains classes copied from SpongePowered
+Mixin (MIT) and MixinExtras (MIT) that baked game code references at run time
+(e.g. CallbackInfo). Those classes are copied from the user's own Fabric install
+at bake time; they are not distributed with Helium.

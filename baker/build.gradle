@@ -1,0 +1,28 @@
+// helium-baker: a Fabric mod used ONCE, inside a normal Fabric launch, to bake the
+// mod set into a loader-free Helium version. It never runs during normal play.
+configurations { embedRuntime }
+
+dependencies {
+    compileOnly "net.fabricmc:fabric-loader:${rootProject.property('fabric_loader_version')}"
+    compileOnly 'net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7'
+    compileOnly 'org.ow2.asm:asm:9.7.1'
+    compileOnly 'org.ow2.asm:asm-commons:9.7.1'
+    compileOnly 'org.ow2.asm:asm-tree:9.7.1'
+    compileOnly 'com.google.code.gson:gson:2.11.0'
+    embedRuntime project(path: ':runtime', configuration: 'runtimeElements')
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+jar {
+    archiveBaseName = 'helium-baker'
+    dependsOn ':runtime:jar'
+    // ship the runtime template inside the baker; the baker completes it per bake
+    from(configurations.embedRuntime) {
+        into 'helium'
+        rename { 'helium-runtime.jar' }
+    }
+}
