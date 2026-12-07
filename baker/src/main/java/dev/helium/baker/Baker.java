@@ -794,6 +794,7 @@ final class Baker {
 		}
 
 		v.add("libraries", libs);
+		addCdsArguments(v, parent);
 		JsonObject h = new JsonObject();
 		h.addProperty("bake", hash);
 		h.addProperty("baker", VERSION);
@@ -802,6 +803,33 @@ final class Baker {
 		v.add("helium", h);
 		Files.createDirectories(file.getParent());
 		Files.write(file, gson.toJson(v).getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * AppCDS: the JVM maps pre-parsed, pre-verified classes from an archive instead of loading
+	 * them from jars. Impossible under Fabric (Knot defines classes itself); Helium's plain class
+	 * path makes it work. The archive is recorded during the first launch and reused afterwards.
+	 */
+	private void addCdsArguments(JsonObject version, JsonObject parent) throws IOException {
+		if (!settings.cds) return;
+		int java = parent.has("javaVersion") ? parent.getAsJsonObject("javaVersion").get("majorVersion").getAsInt() : 0;
+
+		if (java < 19) {
+			report.add(Report.Level.WARN, "setup", "helium.cds needs Java 19+ (this Minecraft version uses Java " + java + "); not enabled");
+			return;
+		}
+
+		String artifact = artifactPrefix + "cds";
+		Files.createDirectories(librariesDir.resolve(GROUP_PATH).resolve(artifact).resolve(hash));
+		writtenArtifacts.add(artifact);
+		JsonObject args = version.has("arguments") ? version.getAsJsonObject("arguments") : new JsonObject();
+		JsonArray jvm = args.has("jvm") ? args.getAsJsonArray("jvm") : new JsonArray();
+		jvm.add("-XX:+AutoCreateSharedArchive");
+		jvm.add("-Xlog:cds*=off"); // the archive dump lists every class it skips; keep the game log readable
+		jvm.add("-XX:SharedArchiveFile=${library_directory}/" + GROUP_PATH + "/" + artifact + "/" + hash + "/helium.jsa");
+		args.add("jvm", jvm);
+		version.add("arguments", args);
+		report.add(Report.Level.INFO, "setup", "AppCDS enabled: the first launch records a class archive (slower once), later launches start faster");
 	}
 
 	private static String libraryPath(JsonObject lib) {
@@ -984,7 +1012,7 @@ final class Baker {
 	private String fingerprint(String outId, List<Path> gameJars, List<ModPlan> plans, List<Path> libs) throws Exception {
 		MessageDigest md = MessageDigest.getInstance("SHA-1");
 		StringBuilder sb = new StringBuilder();
-		sb.append(VERSION).append('|').append(outId).append('|').append(settings.branding).append('|').append(settings.storeUncompressed).append('|');
+		sb.append(VERSION).append('|').append(outId).append('|').append(settings.branding).append('|').append(settings.storeUncompressed).append('|').append(settings.cds).append('|');
 		sb.append(fabricLoaderVersion(FabricLoader.getInstance())).append('|');
 		List<Path> all = new ArrayList<>(gameJars);
 		all.addAll(codeSourcePaths(FabricLoader.getInstance().getModContainer(BAKER_ID).orElseThrow(IllegalStateException::new)));

@@ -229,8 +229,11 @@ def build_command(root, version, game_dir, java="java", jvm_extra=(), game_extra
     os.makedirs(game_dir, exist_ok=True)
     natives = os.path.join(game_dir, ".natives")
     os.makedirs(natives, exist_ok=True)
+    # Like Zalith: take plain-string -XX: options from the version JSON (e.g. Helium's AppCDS flags)
+    json_jvm = [a.replace("${library_directory}", os.path.join(root, "libraries"))
+                for a in v.get("arguments", {}).get("jvm", []) if isinstance(a, str) and (a.startswith("-XX:") or a.startswith("-Xlog:"))]
     args = [java, "-Xmx2G", "-Djava.library.path=" + natives,
-            "-Dorg.lwjgl.system.SharedLibraryExtractPath=" + natives, *jvm_extra,
+            "-Dorg.lwjgl.system.SharedLibraryExtractPath=" + natives, *json_jvm, *jvm_extra,
             "-cp", os.pathsep.join(cp), v["mainClass"],
             "--username", "HeliumTester", "--version", version, "--gameDir", game_dir,
             "--assetsDir", os.path.join(root, "assets"), "--assetIndex", v["assetIndex"]["id"],

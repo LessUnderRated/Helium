@@ -24,10 +24,17 @@ startup and every MB of heap ends up as heat. It works the same on PC.
 ```
 
 Status: **working prototype.** Tested on Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API
-0.169.0, Sodium 0.9.4, Lithium 0.26.5, Mod Menu 21.0.2, FerriteCore 9.0.0. All 55 mods
-(Fabric API's modules are separate mods) bake with 0 errors and boot to the title screen
-on Zink over Vulkan with **no Fabric Loader on the class path**. It has not yet been run on a
-phone. See [docs/RESULTS.md](docs/RESULTS.md) for the measurements.
+0.169.0, Sodium 0.9.4, Lithium 0.26.5, Mod Menu 21.0.2 and FerriteCore 9.0.0, which is 55 mods
+counting Fabric API's modules. All of them bake with 0 errors and run in-world on Zink over
+Vulkan with **no Fabric Loader on the class path**. Measured against Fabric with the same mods:
+**−29% CPU to start the game (−44% with AppCDS), −34% JIT work, −45 MB live heap.** It has not yet
+run on a phone. See [docs/RESULTS.md](docs/RESULTS.md).
+
+| | Fabric + 55 mods | Helium + same mods | Helium + AppCDS |
+|---|---|---|---|
+| CPU-seconds to start | 42.9 | 30.4 | 24.0 |
+| time to loaded | 11.8 s | 9.4 s | 6.2 s |
+| live heap | 235 MB | 190 MB | 189 MB |
 
 ---
 
@@ -66,6 +73,7 @@ mod behaves differently on mobile GPUs.
 | `-Dhelium.id=NAME` | `<mc>-helium` | id of the version to create |
 | `-Dhelium.root=DIR` | from the game jar's location | launcher folder that contains `versions/` and `libraries/` |
 | `-Dhelium.branding=TEXT` | `helium` | client brand shown in F3 / sent to servers (`""` = vanilla's) |
+| `-Dhelium.cds=true` | off | add **AppCDS** to the version (Java 19+). The JVM records a class archive on the first launch (slower once), and later launches map classes from it instead of loading them. −20% more startup CPU on top of Helium. Opt-in because an Android Java runtime built without CDS refuses to start with these flags. |
 | `-Dhelium.store=true` | off | store classes uncompressed: no inflate work when classes load, bigger jars |
 | `-Dhelium.copyConfig=false` | on | don't seed the Helium game folder with `config/` and `options.txt` |
 | `-Dhelium.force=true` | off | re-bake even if the inputs are unchanged |

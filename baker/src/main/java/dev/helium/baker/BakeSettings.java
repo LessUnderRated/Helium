@@ -15,6 +15,8 @@ final class BakeSettings {
 	boolean copyConfig;
 	/** store classes uncompressed: no inflate work when classes load, bigger jars. */
 	boolean storeUncompressed;
+	/** add AppCDS (-XX:+AutoCreateSharedArchive) to the version's JVM arguments. Java 19+ only. */
+	boolean cds;
 
 	static BakeSettings fromSystemProperties() {
 		BakeSettings s = new BakeSettings();
@@ -24,6 +26,7 @@ final class BakeSettings {
 		s.branding = System.getProperty("helium.branding", "helium");
 		s.copyConfig = !"false".equals(System.getProperty("helium.copyConfig"));
 		s.storeUncompressed = Boolean.getBoolean("helium.store");
+		s.cds = Boolean.getBoolean("helium.cds");
 		return s;
 	}
 
