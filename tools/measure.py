@@ -12,6 +12,7 @@ Metrics
   ready_s        wall time from process start to the block atlas being built (game loaded)
   startup_cpu_s  CPU seconds the JVM burned to get there (all threads)
   idle_cpu_pct   average CPU use while idling at the title screen (100% = one core)
+  *_no_sw_render the same without Mesa's software-rasterizer threads (a GPU does that on a phone)
   rss_mb         resident memory at the end of the idle window
   classes        classes loaded by the JVM
   heap_mb / metaspace_mb   after a forced full GC (live data only)
@@ -38,6 +39,24 @@ def cpu_seconds(pid):
     with open(f"/proc/{pid}/stat") as f:
         parts = f.read().rsplit(")", 1)[1].split()
     return (int(parts[11]) + int(parts[12])) / TICK
+
+
+def renderer_cpu_seconds(pid):
+    """CPU of Mesa's software-rasterizer threads (llvmpipe/lavapipe). On a phone the GPU does this
+    work, so total minus this is the closer proxy for the phone's CPU load."""
+    total = 0.0
+    for tid in os.listdir(f"/proc/{pid}/task"):
+        try:
+            with open(f"/proc/{pid}/task/{tid}/comm") as f:
+                name = f.read().strip()
+            if not name.startswith(("llvmpipe", "lavapipe", "lp:", "lvp")):
+                continue
+            with open(f"/proc/{pid}/task/{tid}/stat") as f:
+                parts = f.read().rsplit(")", 1)[1].split()
+            total += (int(parts[11]) + int(parts[12])) / TICK
+        except OSError:
+            pass
+    return total
 
 
 def rss_mb(pid):
@@ -76,10 +95,12 @@ def write_options(game_dir, fps):
 
 def run_once(root, java, label, version, game_dir, idle, fps, jvm, env, timeout=600):
     write_options(game_dir, fps)
-    baker = os.path.join(game_dir, "mods", "helium-baker.jar")
-    parked = baker + ".parked"
-    if os.path.exists(baker):
-        os.replace(baker, parked)  # don't bake while measuring Fabric
+    mods = os.path.join(game_dir, "mods")
+    parked = []
+    for f in (os.listdir(mods) if os.path.isdir(mods) else []):
+        if f.startswith("helium-baker") and f.endswith(".jar"):  # don't bake while measuring Fabric
+            os.replace(os.path.join(mods, f), os.path.join(mods, f + ".parked"))
+            parked.append(os.path.join(mods, f))
     try:
         _, _, args = hlaunch.build_command(root, version, game_dir, java, jvm)
         logf = open(os.path.join(game_dir, f"measure-{label}.log"), "w")
@@ -101,9 +122,10 @@ def run_once(root, java, label, version, game_dir, idle, fps, jvm, env, timeout=
         threading.Thread(target=lambda: [logf.write(l) for l in p.stdout], daemon=True).start()
         time.sleep(3)  # let the title screen settle
         startup_cpu = cpu_seconds(p.pid)
-        c0, w0 = cpu_seconds(p.pid), time.monotonic()
+        startup_gpu = renderer_cpu_seconds(p.pid)
+        c0, g0, w0 = cpu_seconds(p.pid), renderer_cpu_seconds(p.pid), time.monotonic()
         time.sleep(idle)
-        c1, w1 = cpu_seconds(p.pid), time.monotonic()
+        c1, g1, w1 = cpu_seconds(p.pid), renderer_cpu_seconds(p.pid), time.monotonic()
         rss = rss_mb(p.pid)
         jcmd(java, p.pid, "GC.run")
         perf = jcmd(java, p.pid, "PerfCounter.print")
@@ -121,7 +143,9 @@ def run_once(root, java, label, version, game_dir, idle, fps, jvm, env, timeout=
         return {
             "ready_s": round(ready, 2),
             "startup_cpu_s": round(startup_cpu, 1),
+            "startup_cpu_no_sw_render_s": round(startup_cpu - startup_gpu, 1),
             "idle_cpu_pct": round(100 * (c1 - c0) / (w1 - w0), 1),
+            "idle_cpu_no_sw_render_pct": round(100 * ((c1 - c0) - (g1 - g0)) / (w1 - w0), 1),
             "rss_mb": round(rss),
             "classes": perf_counter(perf, "java.cls.loadedClasses"),
             "heap_mb": round(int(used[0]) / 1024) if used else None,
@@ -130,8 +154,8 @@ def run_once(root, java, label, version, game_dir, idle, fps, jvm, env, timeout=
             "jit_s": round(jit_time / hz, 1) if jit_time else None,
         }
     finally:
-        if os.path.exists(parked):
-            os.replace(parked, baker)
+        for b in parked:
+            os.replace(b + ".parked", b)
 
 
 def main():
@@ -143,21 +167,24 @@ def main():
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--jvm", action="append", default=[])
     ap.add_argument("--out")
-    ap.add_argument("setups", nargs="+", help="label=versionId:gameDir")
+    ap.add_argument("setups", nargs="+", help="label=versionId:gameDir[|java[|jvmArg,jvmArg...]]")
     a = ap.parse_args()
     setups = []
     for s in a.setups:
         label, rest = s.split("=", 1)
-        version, game_dir = rest.split(":", 1)
-        setups.append((label, version, game_dir))
+        parts = rest.split("|")
+        version, game_dir = parts[0].split(":", 1)
+        java = parts[1] if len(parts) > 1 and parts[1] else a.java
+        jvm = a.jvm + (parts[2].split(",") if len(parts) > 2 and parts[2] else [])
+        setups.append((label, version, game_dir, java, jvm))
     env = dict(os.environ)
-    results = {label: [] for label, _, _ in setups}
+    results = {st[0]: [] for st in setups}
     for r in range(a.runs):
-        for label, version, game_dir in setups:
-            res = run_once(a.root, a.java, label, version, game_dir, a.idle, a.fps, a.jvm, env)
+        for label, version, game_dir, java, jvm in setups:
+            res = run_once(a.root, java, label, version, game_dir, a.idle, a.fps, jvm, env)
             print(f"[measure] run {r + 1} {label}: {res}", flush=True)
             results[label].append(res)
-    keys = ["ready_s", "startup_cpu_s", "idle_cpu_pct", "rss_mb", "classes", "heap_mb", "metaspace_mb", "classload_s", "jit_s"]
+    keys = ["ready_s", "startup_cpu_s", "startup_cpu_no_sw_render_s", "idle_cpu_pct", "idle_cpu_no_sw_render_pct", "rss_mb", "classes", "heap_mb", "metaspace_mb", "classload_s", "jit_s"]
     print("\n| setup | " + " | ".join(keys) + " |")
     print("|---" * (len(keys) + 1) + "|")
     summary = {}

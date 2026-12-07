@@ -73,6 +73,7 @@ mod behaves differently on mobile GPUs.
 | `-Dhelium.id=NAME` | `<mc>-helium` | id of the version to create |
 | `-Dhelium.root=DIR` | from the game jar's location | launcher folder that contains `versions/` and `libraries/` |
 | `-Dhelium.branding=TEXT` | `helium` | client brand shown in F3 / sent to servers (`""` = vanilla's) |
+| `-Dhelium.java=21` | Minecraft's | Java version the Helium version asks the launcher for. Zalith (automatic runtime) then picks its bundled Java 21. Use it with `helium.cds` on Minecraft versions that ship for Java 17 (1.18–1.20.4), whose Java 17 cannot build the AppCDS archive automatically. |
 | `-Dhelium.cds=true` | off | add **AppCDS** to the version (Java 19+). The JVM records a class archive on the first launch (slower once), and later launches map classes from it instead of loading them. −20% more startup CPU on top of Helium. Opt-in because an Android Java runtime built without CDS refuses to start with these flags. |
 | `-Dhelium.store=true` | off | store classes uncompressed: no inflate work when classes load, bigger jars |
 | `-Dhelium.copyConfig=false` | on | don't seed the Helium game folder with `config/` and `options.txt` |
@@ -153,9 +154,15 @@ including how close Helium gets to vanilla.
   runtime one. The bake report flags the first two. The `MappingResolver` returns the input
   unchanged, which is right for runtime-namespace lookups (all of 26.x, which ships without
   obfuscation).
-* **Minecraft versions**: written against 26.x (unobfuscated). The bake goes through Fabric's own
-  pipeline, so obfuscated versions (≤ 1.21.11, intermediary) should work too, but they are not
-  tested yet.
+* **Minecraft versions**: tested on **26.3** (unobfuscated) and **1.18.2** (obfuscated, Fabric's
+  intermediary names; the baked game keeps intermediary names, which is what mods expect). Other
+  versions go through the same Fabric pipeline and should behave the same.
+* **Mixin config plugins**: Mixin creates each config's plugin and calls `onLoad()` before any mod
+  code runs, and some mods keep state there (ModernFix reads its config in it). Helium replays
+  `onLoad()` at startup. Plugins that need Mixin's own services there (FerriteCore asks Mixin for a
+  logger) are skipped with a one-line note; what they decide was already applied at bake time.
+* **MixinExtras**: `MixinExtrasBootstrap.init()` is a no-op under Helium (its injectors already ran
+  at bake time), so mods that call it from their pre-launch code (ImmediatelyFast) start normally.
 
 ## How it works (for contributors)
 

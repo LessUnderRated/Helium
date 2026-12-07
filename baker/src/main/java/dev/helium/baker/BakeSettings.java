@@ -17,6 +17,8 @@ final class BakeSettings {
 	boolean storeUncompressed;
 	/** add AppCDS (-XX:+AutoCreateSharedArchive) to the version's JVM arguments. Java 19+ only. */
 	boolean cds;
+	/** Java major version the Helium version asks the launcher for (0 = same as Minecraft's). */
+	int java;
 
 	static BakeSettings fromSystemProperties() {
 		BakeSettings s = new BakeSettings();
@@ -27,6 +29,7 @@ final class BakeSettings {
 		s.copyConfig = !"false".equals(System.getProperty("helium.copyConfig"));
 		s.storeUncompressed = Boolean.getBoolean("helium.store");
 		s.cds = Boolean.getBoolean("helium.cds");
+		s.java = Integer.getInteger("helium.java", 0);
 		return s;
 	}
 

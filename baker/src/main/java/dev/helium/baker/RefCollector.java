@@ -14,10 +14,22 @@ import org.objectweb.asm.commons.Remapper;
 final class RefCollector extends Remapper {
 	private final Set<String> classes;
 	private final Set<String> members;
+	/** loader classes/members referenced from code that runs directly (not only inside lambdas) */
+	private Set<String> eagerLoaderRefs = new java.util.HashSet<>();
+	private boolean inLambda;
 
 	RefCollector(Set<String> classes, Set<String> members) {
 		this.classes = classes;
 		this.members = members;
+	}
+
+	/** Loader references made outside lambda bodies. Lambdas are deferred code, usually behind a check. */
+	Set<String> eagerLoaderRefs() {
+		return eagerLoaderRefs;
+	}
+
+	void eagerLoaderRefs(Set<String> target) {
+		eagerLoaderRefs = target;
 	}
 
 	static boolean isLoaderApi(String owner) {
@@ -26,19 +38,28 @@ final class RefCollector extends Remapper {
 
 	@Override
 	public String map(String internalName) {
-		if (internalName != null && !internalName.isEmpty() && internalName.charAt(0) != '[') classes.add(internalName);
+		if (internalName != null && !internalName.isEmpty() && internalName.charAt(0) != '[') {
+			classes.add(internalName);
+			if (!inLambda && isLoaderApi(internalName)) eagerLoaderRefs.add(internalName);
+		}
 		return internalName;
 	}
 
 	@Override
 	public String mapMethodName(String owner, String name, String descriptor) {
-		if (owner != null && isLoaderApi(owner) && owner.charAt(0) != '[') members.add(owner + '.' + name + descriptor);
+		if (owner != null && isLoaderApi(owner) && owner.charAt(0) != '[') {
+			members.add(owner + '.' + name + descriptor);
+			if (!inLambda) eagerLoaderRefs.add(owner + '.' + name + descriptor);
+		}
 		return name;
 	}
 
 	@Override
 	public String mapFieldName(String owner, String name, String descriptor) {
-		if (owner != null && isLoaderApi(owner)) members.add(owner + '#' + name + ':' + descriptor);
+		if (owner != null && isLoaderApi(owner)) {
+			members.add(owner + '#' + name + ':' + descriptor);
+			if (!inLambda) eagerLoaderRefs.add(owner + '#' + name + ':' + descriptor);
+		}
 		return name;
 	}
 
@@ -55,6 +76,20 @@ final class RefCollector extends Remapper {
 			}
 		};
 
-		new ClassReader(classBytes).accept(new ClassRemapper(sink, this), ClassReader.SKIP_FRAMES);
+		inLambda = false;
+		new ClassReader(classBytes).accept(new ClassRemapper(sink, this) {
+			@Override
+			public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] exc) {
+				inLambda = name.startsWith("lambda$");
+				return super.visitMethod(access, name, desc, sig, exc);
+			}
+
+			@Override
+			public FieldVisitor visitField(int access, String name, String desc, String sig, Object value) {
+				inLambda = false;
+				return super.visitField(access, name, desc, sig, value);
+			}
+		}, ClassReader.SKIP_FRAMES);
+		inLambda = false;
 	}
 }

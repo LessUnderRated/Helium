@@ -28,6 +28,33 @@ public final class HeliumMain {
 		}
 	}
 
+	/**
+	 * Under Fabric, Mixin instantiates each config's plugin and calls onLoad() before any
+	 * entrypoint runs. Some mods keep state there (ModernFix reads its config in onLoad), so the
+	 * same is done here. The plugin's other callbacks (shouldApplyMixin, pre/postApply) already
+	 * ran at bake time and their effect is in the baked classes.
+	 */
+	private static void replayMixinPlugins(FabricLoaderImpl loader) {
+		java.util.Set<String> failed = new java.util.LinkedHashSet<>();
+		for (BakeManifest.MixinPlugin p : loader.getManifest().mixinPlugins) {
+			try {
+				Class<?> c = Class.forName(p.className, true, HeliumMain.class.getClassLoader());
+				java.lang.reflect.Constructor<?> ctor = c.getDeclaredConstructor();
+				ctor.setAccessible(true);
+				Object plugin = ctor.newInstance();
+				java.lang.reflect.Method onLoad = c.getMethod("onLoad", String.class);
+				onLoad.invoke(plugin, p.mixinPackage);
+			} catch (Throwable t) {
+				// Typically the plugin asks Mixin's own services for something (a logger); without Mixin
+				// that fails the same way later if the mod touches it, so this is informational only.
+				Throwable c = t instanceof java.lang.reflect.InvocationTargetException ? t.getCause() : t;
+				failed.add(p.mod + " (" + c.getClass().getSimpleName() + ")");
+			}
+		}
+
+		if (!failed.isEmpty()) Log.info("Mixin plugins that need Mixin itself were skipped: %s", String.join(", ", failed));
+	}
+
 	public static void main(String[] args) throws Throwable {
 		long t0 = System.nanoTime();
 		checkNoFabricLoader();
@@ -38,6 +65,7 @@ public final class HeliumMain {
 			if (args[i].equals("--gameDir")) loader.setGameDir(Paths.get(args[i + 1]));
 		}
 
+		if (!Boolean.getBoolean("helium.noMixinPlugins")) replayMixinPlugins(loader);
 		loader.invokeEntrypoints("preLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
 		Log.info("pre-launch done in %.0f ms; starting %s", (System.nanoTime() - t0) / 1e6, loader.getManifest().gameMain);
 

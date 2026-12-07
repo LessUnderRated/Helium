@@ -21,8 +21,17 @@ public final class BakeManifest {
 	public String runtimeNamespace = "official";
 	public List<String> namespaces = new ArrayList<>();
 	public String branding = "helium";
+	public String mixinExtrasVersion;
 	public Map<String, String> languageAdapters = new LinkedHashMap<>();
 	public List<Mod> mods = new ArrayList<>();
+	public List<MixinPlugin> mixinPlugins = new ArrayList<>();
+
+	public static final class MixinPlugin {
+		public String config;
+		public String mod;
+		public String mixinPackage;
+		public String className;
+	}
 
 	public static final class Mod {
 		public String id;

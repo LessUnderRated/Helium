@@ -91,6 +91,14 @@ def maven_path(name):
     return "/".join(group.split(".") + [artifact, version, fname])
 
 
+def natives_artifact(lib):
+    """Pre-1.19 versions list LWJGL natives as a classifier jar ("natives": {"linux": ...})."""
+    cls = lib.get("natives", {}).get(os_name())
+    if not cls:
+        return None
+    return lib.get("downloads", {}).get("classifiers", {}).get(cls)
+
+
 def lib_path(lib):
     a = lib.get("downloads", {}).get("artifact")
     if a and a.get("path"):
@@ -116,6 +124,9 @@ def install_vanilla(root, mc):
         a = lib.get("downloads", {}).get("artifact")
         if a:
             jobs.append((a["url"], os.path.join(root, "libraries", a["path"]), a["sha1"]))
+        n = natives_artifact(lib)
+        if n:
+            jobs.append((n["url"], os.path.join(root, "libraries", n["path"]), n["sha1"]))
     idx = v["assetIndex"]
     jobs.append((idx["url"], os.path.join(root, "assets", "indexes", idx["id"] + ".json"), idx["sha1"]))
     run_jobs(jobs)
@@ -198,13 +209,15 @@ def merged(root, vid):
 
 
 def unique_libs(libs):
+    """First version of each group:artifact(:classifier) wins; entries repeating that same
+    version are kept (pre-1.19 versions list LWJGL twice: once plain, once with natives)."""
     seen, out = {}, []
     for lib in libs:
         p = lib["name"].split(":")
         key = ":".join(p[:2] + p[3:])
-        if key in seen:
-            continue  # good enough for tests: first wins
-        seen[key] = True
+        if key in seen and seen[key] != p[2]:
+            continue
+        seen[key] = p[2]
         out.append(lib)
     return out
 
@@ -212,14 +225,20 @@ def unique_libs(libs):
 def classpath(root, version):
     v, client = merged(root, version)
     cp = []
-    for lib in unique_libs(v["libraries"]):
-        if not rules_allow(lib.get("rules")):
-            continue
-        p = os.path.join(root, "libraries", lib_path(lib))
-        if os.path.exists(p):
-            cp.append(p)
-        else:
-            log("missing library (skipped):", lib["name"])
+    # rules first, then de-duplicate: 1.18.2 lists an osx-only LWJGL before the one for other systems
+    for lib in unique_libs([l for l in v["libraries"] if rules_allow(l.get("rules"))]):
+        paths = [lib_path(lib)] if lib.get("downloads", {}).get("artifact") or "downloads" not in lib else []
+        n = natives_artifact(lib)
+        if n:
+            paths.append(n["path"])
+        for rel in paths:
+            p = os.path.join(root, "libraries", rel)
+            if p in cp:
+                continue
+            if os.path.exists(p):
+                cp.append(p)
+            else:
+                log("missing library (skipped):", lib["name"])
     cp.append(client)
     return v, cp
 

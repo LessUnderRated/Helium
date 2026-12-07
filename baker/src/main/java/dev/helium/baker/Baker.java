@@ -86,6 +86,7 @@ final class Baker {
 	/** referenced classes / loader-API members, by source label (only classes that can actually load) */
 	private final Map<String, Set<String>> refsBySource = new LinkedHashMap<>();
 	private final Map<String, Set<String>> memberRefsBySource = new LinkedHashMap<>();
+	private final Map<String, Set<String>> eagerLoaderRefsBySource = new LinkedHashMap<>();
 
 	private Path librariesDir;
 	private String hash;
@@ -269,6 +270,7 @@ final class Baker {
 		Set<String> refs = refsBySource.computeIfAbsent(label, k -> new HashSet<>());
 		Set<String> members = memberRefsBySource.computeIfAbsent(label, k -> new HashSet<>());
 		RefCollector collector = new RefCollector(refs, members);
+		collector.eagerLoaderRefs(eagerLoaderRefsBySource.computeIfAbsent(label, k -> new HashSet<>()));
 		List<String> localClasses = new ArrayList<>();
 
 		try (Jars.Writer w = new Jars.Writer(tmp, settings.storeUncompressed)) {
@@ -313,6 +315,7 @@ final class Baker {
 			Files.delete(tmp);
 			refsBySource.remove(label); // unchanged library: comes from the launcher's own library list
 			memberRefsBySource.remove(label);
+			eagerLoaderRefsBySource.remove(label);
 			return r;
 		}
 
@@ -429,6 +432,7 @@ final class Baker {
 		ClassLoader sys = ClassLoader.getSystemClassLoader();
 		Map<String, byte[]> extrasGenerated = mixinExtrasGeneratedClasses(cl);
 		int synthetic = 0;
+		provided.add("com/llamalad7/mixinextras/MixinExtrasBootstrap"); // Helium's runtime has a no-op stand-in
 
 		while (!queue.isEmpty()) {
 			String c = queue.poll();
@@ -515,10 +519,17 @@ final class Baker {
 		for (Map.Entry<String, Set<String>> e : refsBySource.entrySet()) {
 			String src = e.getKey();
 			Set<String> missingOptional = new java.util.TreeSet<>();
+			Set<String> eager = eagerLoaderRefsBySource.getOrDefault(src, java.util.Collections.emptySet());
 
 			for (String c : e.getValue()) {
 				if (RefCollector.isLoaderApi(c)) {
-					if (!idx.hasClass(c)) report.add(Report.Level.ERROR, src, "uses Fabric Loader class " + c.replace('/', '.') + ", which Helium does not provide");
+					if (!idx.hasClass(c)) {
+						if (eager.contains(c)) {
+							report.add(Report.Level.ERROR, src, "uses Fabric Loader class " + c.replace('/', '.') + ", which Helium does not provide");
+						} else {
+							report.add(Report.Level.WARN, src, "uses Fabric Loader class " + c.replace('/', '.') + " only inside lambdas (deferred code, usually behind a check or try/catch); it fails if that code runs");
+						}
+					}
 					continue;
 				}
 
@@ -541,7 +552,10 @@ final class Baker {
 			for (String m : members) {
 				String owner = m.substring(0, Math.min(idx(m, '.'), idx(m, '#')));
 				if (!idx.hasClass(owner)) continue; // already reported as a missing class
-				if (!idx.hasMember(m)) report.add(Report.Level.ERROR, src, "calls " + m.replace('/', '.') + ", which Helium's loader API does not implement");
+				if (!idx.hasMember(m)) {
+					report.add(eager.contains(m) ? Report.Level.ERROR : Report.Level.WARN, src, "calls " + m.replace('/', '.') + ", which Helium's loader API does not implement"
+							+ (eager.contains(m) ? "" : " (only inside lambdas; fails if that code runs)"));
+				}
 			}
 		}
 	}
@@ -665,6 +679,13 @@ final class Baker {
 
 		m.add("languageAdapters", adapters);
 		m.add("mods", mods);
+		m.add("mixinPlugins", mixinPlugins());
+		try {
+			Class<?> mx = Class.forName("com.llamalad7.mixinextras.MixinExtrasBootstrap", false, Baker.class.getClassLoader());
+			m.addProperty("mixinExtrasVersion", (String) mx.getMethod("getVersion").invoke(null));
+		} catch (Throwable t) {
+			// no MixinExtras in this instance
+		}
 		return m;
 	}
 
@@ -764,6 +785,14 @@ final class Baker {
 		v.addProperty("id", outId);
 		v.addProperty("clientVersion", fl.getRawGameVersion()); // read by Zalith/HMCL to know the Minecraft version
 		stripLoaderArguments(v);
+
+		if (settings.java > 0) {
+			// Zalith (auto runtime) and the vanilla launcher pick the bundled Java matching this
+			JsonObject jv = new JsonObject();
+			jv.addProperty("component", settings.java >= 21 ? "java-runtime-delta" : "java-runtime-gamma");
+			jv.addProperty("majorVersion", settings.java);
+			v.add("javaVersion", jv);
+		}
 		v.addProperty("time", now);
 		v.addProperty("releaseTime", parent.has("releaseTime") ? parent.get("releaseTime").getAsString() : now);
 		v.addProperty("mainClass", MAIN_CLASS);
@@ -820,6 +849,61 @@ final class Baker {
 		Files.write(file, gson.toJson(v).getBytes(StandardCharsets.UTF_8));
 	}
 
+	/**
+	 * Mixin config plugins. Mixin creates them and calls onLoad() at bootstrap, and some mods keep
+	 * their configuration there (ModernFix, ...). Helium replays that at startup.
+	 */
+	private JsonArray mixinPlugins() {
+		JsonArray out = new JsonArray();
+
+		try {
+			// Mixins.getConfigs() only holds the queue; the processor keeps the configs it selected.
+			Object transformer = org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+			Object processor = field(transformer, "processor");
+			List<Object> configs = new ArrayList<>();
+			for (String f : new String[] {"configs", "pendingConfigs"}) configs.addAll((List<?>) field(processor, f));
+
+			for (Object cfg : configs) {
+				Object plugin = call(cfg, "getPlugin");
+				if (plugin == null) continue;
+				String cls = plugin.getClass().getName();
+				if (cls.startsWith("org.spongepowered.") || cls.startsWith("net.fabricmc.loader.") || cls.startsWith("com.llamalad7.mixinextras.")) continue;
+				JsonObject o = new JsonObject();
+				o.addProperty("config", String.valueOf(call(cfg, "getName")));
+				o.addProperty("className", cls);
+				o.addProperty("mixinPackage", String.valueOf(call(cfg, "getMixinPackage")));
+				java.lang.reflect.Method gd = cfg.getClass().getMethod("getDecoration", String.class);
+				gd.setAccessible(true);
+				Object mod = gd.invoke(cfg, "fabric-modId");
+				if (mod != null) o.addProperty("mod", mod.toString());
+				out.add(o);
+			}
+		} catch (Throwable t) {
+			report.add(Report.Level.WARN, "setup", "could not list Mixin config plugins: " + t);
+		}
+
+		return out;
+	}
+
+	private static Object field(Object o, String name) throws ReflectiveOperationException {
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				java.lang.reflect.Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.get(o);
+			} catch (NoSuchFieldException e) {
+				// try the superclass
+			}
+		}
+		throw new NoSuchFieldException(name);
+	}
+
+	private static Object call(Object o, String name) throws ReflectiveOperationException {
+		java.lang.reflect.Method m = o.getClass().getMethod(name);
+		m.setAccessible(true);
+		return m.invoke(o);
+	}
+
 	/** Libraries that only Fabric Loader itself needs (loader, Mixin, ASM, mappings, remapper). */
 	static boolean isLoaderLibrary(JsonObject lib) {
 		if (!lib.has("name")) return false;
@@ -857,7 +941,7 @@ final class Baker {
 	 */
 	private void addCdsArguments(JsonObject version, JsonObject parent) throws IOException {
 		if (!settings.cds) return;
-		int java = parent.has("javaVersion") ? parent.getAsJsonObject("javaVersion").get("majorVersion").getAsInt() : 0;
+		int java = settings.java > 0 ? settings.java : parent.has("javaVersion") ? parent.getAsJsonObject("javaVersion").get("majorVersion").getAsInt() : 0;
 
 		if (java < 19) {
 			report.add(Report.Level.WARN, "setup", "helium.cds needs Java 19+ (this Minecraft version uses Java " + java + "); not enabled");
@@ -1057,7 +1141,7 @@ final class Baker {
 	private String fingerprint(String outId, List<Path> gameJars, List<ModPlan> plans, List<Path> libs) throws Exception {
 		MessageDigest md = MessageDigest.getInstance("SHA-1");
 		StringBuilder sb = new StringBuilder();
-		sb.append(VERSION).append('|').append(outId).append('|').append(settings.branding).append('|').append(settings.storeUncompressed).append('|').append(settings.cds).append('|');
+		sb.append(VERSION).append('|').append(outId).append('|').append(settings.branding).append('|').append(settings.storeUncompressed).append('|').append(settings.cds).append('|').append(settings.java).append('|');
 		sb.append(fabricLoaderVersion(FabricLoader.getInstance())).append('|');
 		List<Path> all = new ArrayList<>(gameJars);
 		all.addAll(codeSourcePaths(FabricLoader.getInstance().getModContainer(BAKER_ID).orElseThrow(IllegalStateException::new)));
