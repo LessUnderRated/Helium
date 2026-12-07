@@ -24,7 +24,7 @@ public final class HeliumMain {
 
 		if (own != null && impl != null && !own.equals(impl)) {
 			throw new IllegalStateException("[Helium] Fabric Loader is on the class path (" + impl + "), so Helium's runtime is shadowed. "
-					+ "This version JSON still lists Fabric's libraries: re-bake with helium-baker 0.1.2 or newer, or remove the net.fabricmc / org.ow2.asm libraries from it.");
+					+ "This version JSON still lists Fabric's libraries: re-bake with helium-baker 0.1.3 or newer, or remove the net.fabricmc / org.ow2.asm libraries from it.");
 		}
 	}
 

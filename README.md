@@ -90,13 +90,13 @@ mod behaves differently on mobile GPUs.
 how Zalith merges versions and orders the class path:
 
 ```sh
-./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.0.jar
+./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.3.jar
 R=~/helium-test/.minecraft
 python3 tools/hlaunch.py install --root $R --mc 26.3 --fabric 0.20.1 --assets
 python3 tools/hlaunch.py mods    --root $R --mc 26.3 --dest $R/versions/fabric-loader-0.20.1-26.3/mods \
         fabric-api sodium lithium modmenu ferrite-core
 python3 tools/hlaunch.py bake    --root $R --mc 26.3 --fabric 0.20.1 \
-        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.0.jar --java /path/to/java25
+        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.3.jar --java /path/to/java25
 python3 tools/hlaunch.py launch  --root $R --version 26.3-helium --game-dir $R/versions/26.3-helium --java /path/to/java25
 ```
 
@@ -164,6 +164,12 @@ including how close Helium gets to vanilla.
   code runs, and some mods keep state there (ModernFix reads its config in it). Helium replays
   `onLoad()` at startup. Plugins that need Mixin's own services there (FerriteCore asks Mixin for a
   logger) are skipped with a one-line note; what they decide was already applied at bake time.
+* **Old launcher API**: `net.fabricmc.loader.launch.common.FabricLauncherBase` (used by Cardinal
+  Components 4.x and other 1.18-era mods) is answered by Helium. Its class loader is the game's,
+  and class bytes are the baked ones.
+* **Manningham Mills (mm)**: its edits (enum additions, access changes) run inside Mixin at bake
+  time and are baked in. Classes it generates and serves from its own URL are captured into the
+  runtime jar.
 * **MixinExtras**: `MixinExtrasBootstrap.init()` is a no-op under Helium (its injectors already ran
   at bake time), so mods that call it from their pre-launch code (ImmediatelyFast) start normally.
 

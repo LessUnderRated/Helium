@@ -67,7 +67,7 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
  * only the JVM's own class loader and a ~100 KB runtime.</p>
  */
 final class Baker {
-	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.2");
+	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.3");
 	private static final String GROUP_PATH = "dev/helium/baked";
 	private static final String GROUP = "dev.helium.baked";
 	private static final String[] SUPPORT_PREFIXES = { "org/spongepowered/", "com/llamalad7/mixinextras/", "org/objectweb/asm/" };
@@ -451,6 +451,7 @@ final class Baker {
 
 			if (b == null) b = extrasGenerated.get(c.replace('/', '.')); // MixinExtras defined it in memory
 			if (b == null) b = generateSynthetic(c); // Mixin: Target$Anonymous$..., Args$..., etc.
+			if (b == null && !supportClass && !RefCollector.isLoaderApi(c)) b = fromKnotOnlySource(cl, c);
 			if (b != null && !supportClass) synthetic++;
 
 			if (b == null) {
@@ -484,6 +485,25 @@ final class Baker {
 		try {
 			return transformer.generateClass(MixinEnvironment.getCurrentEnvironment(), internalName.replace('/', '.'));
 		} catch (Throwable t) {
+			return null;
+		}
+	}
+
+	/**
+	 * A class only Knot can see that is in no baked jar: a mod added a URL to Knot at runtime
+	 * (Manningham Mills serves the classes it generates that way). Fabric's own libraries are left
+	 * to checkLoaderApi, which reports them.
+	 */
+	private byte[] fromKnotOnlySource(ClassLoader knot, String c) {
+		try {
+			URL u = knot.getResource(c + ".class");
+			if (u == null || isFabricOwned(u.toString())) return null;
+			try (InputStream in = u.openStream()) {
+				byte[] b = Jars.readAll(in);
+				report.add(Report.Level.INFO, "setup", "captured " + c.replace('/', '.') + " from " + shortUrl(u) + " (not in any jar)");
+				return b;
+			}
+		} catch (IOException | RuntimeException e) {
 			return null;
 		}
 	}
