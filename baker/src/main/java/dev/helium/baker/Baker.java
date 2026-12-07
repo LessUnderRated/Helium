@@ -67,7 +67,7 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
  * only the JVM's own class loader and a ~100 KB runtime.</p>
  */
 final class Baker {
-	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.0");
+	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.1");
 	private static final String GROUP_PATH = "dev/helium/baked";
 	private static final String GROUP = "dev.helium.baked";
 	private static final String[] SUPPORT_PREFIXES = { "org/spongepowered/", "com/llamalad7/mixinextras/", "org/objectweb/asm/" };
@@ -279,6 +279,12 @@ final class Baker {
 					String internal = name.substring(0, name.length() - 6);
 					localClasses.add(internal);
 					r.classes++;
+
+					if (r.classes % 2000 == 0) {
+						Runtime rt = Runtime.getRuntime();
+						System.out.println(String.format(Locale.ROOT, "[Helium]   ... %s: %d classes (heap %d/%d MB)", label, r.classes,
+								(rt.totalMemory() - rt.freeMemory()) / 1048576, rt.maxMemory() / 1048576));
+					}
 
 					// Mixin classes go through Mixin too: accessor interfaces are loadable and get rewritten
 					// (static accessors call into their target); real mixins are refused and kept as-is.
