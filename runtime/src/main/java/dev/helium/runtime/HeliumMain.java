@@ -16,8 +16,21 @@ import net.fabricmc.loader.impl.FabricLoaderImpl;
 public final class HeliumMain {
 	private HeliumMain() { }
 
+	/** Fabric Loader's jar earlier on the class path would shadow Helium's FabricLoaderImpl. */
+	private static void checkNoFabricLoader() {
+		java.net.URL own = HeliumMain.class.getProtectionDomain().getCodeSource() != null ? HeliumMain.class.getProtectionDomain().getCodeSource().getLocation() : null;
+		java.security.CodeSource cs = FabricLoaderImpl.class.getProtectionDomain().getCodeSource();
+		java.net.URL impl = cs != null ? cs.getLocation() : null;
+
+		if (own != null && impl != null && !own.equals(impl)) {
+			throw new IllegalStateException("[Helium] Fabric Loader is on the class path (" + impl + "), so Helium's runtime is shadowed. "
+					+ "This version JSON still lists Fabric's libraries: re-bake with helium-baker 0.1.2 or newer, or remove the net.fabricmc / org.ow2.asm libraries from it.");
+		}
+	}
+
 	public static void main(String[] args) throws Throwable {
 		long t0 = System.nanoTime();
+		checkNoFabricLoader();
 		FabricLoaderImpl loader = FabricLoaderImpl.INSTANCE;
 		loader.setLaunchArguments(args);
 

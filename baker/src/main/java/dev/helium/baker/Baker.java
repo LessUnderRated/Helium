@@ -67,7 +67,7 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
  * only the JVM's own class loader and a ~100 KB runtime.</p>
  */
 final class Baker {
-	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.1");
+	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.2");
 	private static final String GROUP_PATH = "dev/helium/baked";
 	private static final String GROUP = "dev.helium.baked";
 	private static final String[] SUPPORT_PREFIXES = { "org/spongepowered/", "com/llamalad7/mixinextras/", "org/objectweb/asm/" };
@@ -117,7 +117,7 @@ final class Baker {
 		String vanillaId = vanillaVersionId(inputGameJar, fl.getRawGameVersion());
 		Path root = settings.root != null ? settings.root : findLauncherRoot(inputGameJar);
 		if (root == null) root = fl.getGameDir().resolve("helium-out");
-		String outId = settings.versionId != null ? settings.versionId : vanillaId + "-helium";
+		String outId = settings.versionId != null ? settings.versionId : fl.getRawGameVersion() + "-helium";
 		librariesDir = root.resolve("libraries");
 		artifactPrefix = "helium-" + sanitize(outId) + "-";
 
@@ -762,7 +762,8 @@ final class Baker {
 
 		String now = Instant.now().toString();
 		v.addProperty("id", outId);
-		v.addProperty("clientVersion", vanillaId); // read by Zalith/HMCL to know the Minecraft version
+		v.addProperty("clientVersion", fl.getRawGameVersion()); // read by Zalith/HMCL to know the Minecraft version
+		stripLoaderArguments(v);
 		v.addProperty("time", now);
 		v.addProperty("releaseTime", parent.has("releaseTime") ? parent.get("releaseTime").getAsString() : now);
 		v.addProperty("mainClass", MAIN_CLASS);
@@ -771,6 +772,14 @@ final class Baker {
 
 		for (JsonElement le : parent.getAsJsonArray("libraries")) {
 			JsonObject lib = le.getAsJsonObject();
+
+			if (isLoaderLibrary(lib)) {
+				// Zalith installs Fabric as one merged JSON (vanilla + loader libraries, no inheritsFrom).
+				// Fabric Loader's own FabricLoaderImpl would shadow Helium's, so the loader stack goes.
+				report.add(Report.Level.INFO, "setup", "left out Fabric loader library " + lib.get("name").getAsString());
+				continue;
+			}
+
 			Path local = root.resolve("libraries").resolve(libraryPath(lib)).toAbsolutePath().normalize();
 			String patched = patchedLibraries.get(local);
 
@@ -809,6 +818,36 @@ final class Baker {
 		v.add("helium", h);
 		Files.createDirectories(file.getParent());
 		Files.write(file, gson.toJson(v).getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** Libraries that only Fabric Loader itself needs (loader, Mixin, ASM, mappings, remapper). */
+	static boolean isLoaderLibrary(JsonObject lib) {
+		if (!lib.has("name")) return false;
+		String[] c = lib.get("name").getAsString().split(":");
+		if (c.length < 2) return false;
+		String g = c[0], a = c[1];
+		if (g.equals("org.ow2.asm") || g.equals("io.github.llamalad7")) return true;
+		if (g.equals("net.fabricmc")) return true; // fabric-loader, sponge-mixin, intermediary, tiny-*, mapping-io, access-widener
+		if (g.equals("org.quiltmc") && (a.startsWith("quilt-loader") || a.contains("mixin"))) return true;
+		return false;
+	}
+
+	/** Drops JVM/game arguments a merged Fabric JSON carries for the loader (e.g. Zalith's -DFabricMcEmu=). */
+	private static void stripLoaderArguments(JsonObject v) {
+		if (!v.has("arguments") || !v.get("arguments").isJsonObject()) return;
+		JsonObject args = v.getAsJsonObject("arguments");
+		for (String kind : new String[] {"jvm", "game"}) {
+			if (!args.has(kind) || !args.get(kind).isJsonArray()) continue;
+			JsonArray out = new JsonArray();
+			for (JsonElement e : args.getAsJsonArray(kind)) {
+				if (e.isJsonPrimitive()) {
+					String s = e.getAsString();
+					if (s.contains("FabricMcEmu") || s.startsWith("-Dfabric.") || s.contains("net.fabricmc")) continue;
+				}
+				out.add(e);
+			}
+			args.add(kind, out);
+		}
 	}
 
 	/**
