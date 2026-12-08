@@ -67,7 +67,7 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
  * only the JVM's own class loader and a ~100 KB runtime.</p>
  */
 final class Baker {
-	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.3");
+	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.4");
 	private static final String GROUP_PATH = "dev/helium/baked";
 	private static final String GROUP = "dev.helium.baked";
 	private static final String[] SUPPORT_PREFIXES = { "org/spongepowered/", "com/llamalad7/mixinextras/", "org/objectweb/asm/" };

@@ -90,13 +90,13 @@ mod behaves differently on mobile GPUs.
 how Zalith merges versions and orders the class path:
 
 ```sh
-./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.3.jar
+./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.4.jar
 R=~/helium-test/.minecraft
 python3 tools/hlaunch.py install --root $R --mc 26.3 --fabric 0.20.1 --assets
 python3 tools/hlaunch.py mods    --root $R --mc 26.3 --dest $R/versions/fabric-loader-0.20.1-26.3/mods \
         fabric-api sodium lithium modmenu ferrite-core
 python3 tools/hlaunch.py bake    --root $R --mc 26.3 --fabric 0.20.1 \
-        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.3.jar --java /path/to/java25
+        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.4.jar --java /path/to/java25
 python3 tools/hlaunch.py launch  --root $R --version 26.3-helium --game-dir $R/versions/26.3-helium --java /path/to/java25
 ```
 
@@ -169,7 +169,9 @@ including how close Helium gets to vanilla.
   and class bytes are the baked ones.
 * **Manningham Mills (mm)**: its edits (enum additions, access changes) run inside Mixin at bake
   time and are baked in. Classes it generates and serves from its own URL are captured into the
-  runtime jar.
+  runtime jar. New enum entries get their constructor arguments from a map of live objects
+  (`EnumExtender.POOL`) that mm fills while transforming the enum. Helium re-runs the mods' early
+  risers at startup and refills that map, so extended enums load the same as on Fabric.
 * **MixinExtras**: `MixinExtrasBootstrap.init()` is a no-op under Helium (its injectors already ran
   at bake time), so mods that call it from their pre-launch code (ImmediatelyFast) start normally.
 

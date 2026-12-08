@@ -37,6 +37,7 @@ public final class HeliumMain {
 	private static void replayMixinPlugins(FabricLoaderImpl loader) {
 		java.util.Set<String> failed = new java.util.LinkedHashSet<>();
 		for (BakeManifest.MixinPlugin p : loader.getManifest().mixinPlugins) {
+			if (p.className.startsWith("com.chocohead.mm.")) continue; // handled by compat.ManninghamMills
 			try {
 				Class<?> c = Class.forName(p.className, true, HeliumMain.class.getClassLoader());
 				java.lang.reflect.Constructor<?> ctor = c.getDeclaredConstructor();
@@ -66,6 +67,7 @@ public final class HeliumMain {
 		}
 
 		if (!Boolean.getBoolean("helium.noMixinPlugins")) replayMixinPlugins(loader);
+		dev.helium.runtime.compat.ManninghamMills.restore(loader);
 		loader.invokeEntrypoints("preLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
 		Log.info("pre-launch done in %.0f ms; starting %s", (System.nanoTime() - t0) / 1e6, loader.getManifest().gameMain);
 
