@@ -19,6 +19,8 @@ final class BakeSettings {
 	boolean cds;
 	/** Java major version the Helium version asks the launcher for (0 = same as Minecraft's). */
 	int java;
+	/** write versions/<id>/log4j2.xml with a filter for Zalith's GLFW event-wait message */
+	boolean logFilter;
 
 	static BakeSettings fromSystemProperties() {
 		BakeSettings s = new BakeSettings();
@@ -30,6 +32,7 @@ final class BakeSettings {
 		s.storeUncompressed = Boolean.getBoolean("helium.store");
 		s.cds = Boolean.getBoolean("helium.cds");
 		s.java = Integer.getInteger("helium.java", 0);
+		s.logFilter = !"false".equals(System.getProperty("helium.logFilter"));
 		return s;
 	}
 

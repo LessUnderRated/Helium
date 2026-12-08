@@ -80,6 +80,7 @@ mod behaves differently on mobile GPUs.
 | `-Dhelium.cds=true` | off | add **AppCDS** to the version (Java 19+). The JVM records a class archive on the first launch (slower once), and later launches map classes from it instead of loading them. −20% more startup CPU on top of Helium. Opt-in because an Android Java runtime built without CDS refuses to start with these flags. |
 | `-Dhelium.store=true` | off | store classes uncompressed: no inflate work when classes load, bigger jars |
 | `-Dhelium.copyConfig=false` | on | don't seed the Helium game folder with `config/` and `options.txt` |
+| `-Dhelium.logFilter=false` | on | don't write the Helium version's `log4j2.xml`. Helium's copy is Zalith's default plus a filter for Zalith's harmless GLFW event-wait error, which otherwise floods `latest.log` (tens of thousands of lines when the game closes). A log config you edited yourself is never replaced. |
 | `-Dhelium.force=true` | off | re-bake even if the inputs are unchanged |
 | `-Dhelium.bake.disable=true` | off | keep the baker installed but play on Fabric normally |
 | `-Dhelium.bake.continue=true` | off | bake, then keep launching Fabric (for comparisons) |
@@ -90,13 +91,13 @@ mod behaves differently on mobile GPUs.
 how Zalith merges versions and orders the class path:
 
 ```sh
-./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.4.jar
+./gradlew build                        # or: gradle build   -> baker/build/libs/helium-baker-0.1.5.jar
 R=~/helium-test/.minecraft
 python3 tools/hlaunch.py install --root $R --mc 26.3 --fabric 0.20.1 --assets
 python3 tools/hlaunch.py mods    --root $R --mc 26.3 --dest $R/versions/fabric-loader-0.20.1-26.3/mods \
         fabric-api sodium lithium modmenu ferrite-core
 python3 tools/hlaunch.py bake    --root $R --mc 26.3 --fabric 0.20.1 \
-        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.4.jar --java /path/to/java25
+        --game-dir $R/versions/fabric-loader-0.20.1-26.3 --baker baker/build/libs/helium-baker-0.1.5.jar --java /path/to/java25
 python3 tools/hlaunch.py launch  --root $R --version 26.3-helium --game-dir $R/versions/26.3-helium --java /path/to/java25
 ```
 

@@ -67,7 +67,7 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
  * only the JVM's own class loader and a ~100 KB runtime.</p>
  */
 final class Baker {
-	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.4");
+	static final String VERSION = Optional.ofNullable(Baker.class.getPackage().getImplementationVersion()).orElse("0.1.5");
 	private static final String GROUP_PATH = "dev/helium/baked";
 	private static final String GROUP = "dev.helium.baked";
 	private static final String[] SUPPORT_PREFIXES = { "org/spongepowered/", "com/llamalad7/mixinextras/", "org/objectweb/asm/" };
@@ -211,6 +211,7 @@ final class Baker {
 			writeVersionJson(versionJson, outId, vanillaId, fl);
 		}
 		cleanupOldBakes();
+		writeLogConfig(versionDir);
 		if (settings.copyConfig) copyConfig(fl.getGameDir(), root, outId);
 
 		double secs = (System.nanoTime() - t0) / 1e9;
@@ -922,6 +923,63 @@ final class Baker {
 		java.lang.reflect.Method m = o.getClass().getMethod(name);
 		m.setAccessible(true);
 		return m.invoke(o);
+	}
+
+	private static final String LOG_CONFIG_MARK = "<!-- written by Helium -->";
+
+	/**
+	 * Zalith Launcher uses versions/<id>/log4j2.xml and only writes its default when the file is
+	 * missing. Helium writes the same configuration plus a filter for one message Zalith's GLFW
+	 * emits whenever a frame-limiter wait happens inside an input callback (loading screens,
+	 * quitting): about 100 lines while loading and tens of thousands while the game closes.
+	 * Only the file Helium wrote itself is ever replaced.
+	 */
+	private void writeLogConfig(Path versionDir) {
+		if (!settings.logFilter) return;
+		Path f = versionDir.resolve("log4j2.xml");
+
+		try {
+			if (Files.exists(f) && !isReplaceableLogConfig(new String(Files.readAllBytes(f), StandardCharsets.UTF_8))) return;
+			String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + LOG_CONFIG_MARK + "\n"
+					+ "<Configuration status=\"WARN\">\n"
+					+ "    <Appenders>\n"
+					+ "        <Console name=\"SysOut\" target=\"SYSTEM_OUT\">\n"
+					+ "            <PatternLayout pattern=\"[%d{HH:mm:ss}] [%t/%level]: %msg{nolookups}%n\" />\n"
+					+ "        </Console>\n"
+					+ "        <RollingRandomAccessFile name=\"File\" fileName=\"logs/latest.log\" filePattern=\"logs/%d{yyyy-MM-dd}-%i.log.gz\">\n"
+					+ "            <PatternLayout pattern=\"[%d{HH:mm:ss}] [%t/%level]: %msg{nolookups}%n\" />\n"
+					+ "            <Policies>\n"
+					+ "                <TimeBasedTriggeringPolicy />\n"
+					+ "                <OnStartupTriggeringPolicy />\n"
+					+ "            </Policies>\n"
+					+ "        </RollingRandomAccessFile>\n"
+					+ "    </Appenders>\n"
+					+ "    <Loggers>\n"
+					+ "        <Root level=\"info\">\n"
+					+ "            <filters>\n"
+					+ "                <MarkerFilter marker=\"NETWORK_PACKETS\" onMatch=\"DENY\" onMismatch=\"NEUTRAL\" />\n"
+					+ "                <!-- Zalith's GLFW: a frame-limiter wait inside an input callback (harmless) -->\n"
+					+ "                <RegexFilter regex=\"(?s)\\d+: GLFW event wait requires the event thread outside callbacks.*\" onMatch=\"DENY\" onMismatch=\"NEUTRAL\" />\n"
+					+ "                <RegexFilter regex=\"#+ GL ERROR #+\" onMatch=\"DENY\" onMismatch=\"NEUTRAL\" />\n"
+					+ "                <RegexFilter regex=\"@ Render\" onMatch=\"DENY\" onMismatch=\"NEUTRAL\" />\n"
+					+ "            </filters>\n"
+					+ "            <AppenderRef ref=\"SysOut\"/>\n"
+					+ "            <AppenderRef ref=\"File\"/>\n"
+					+ "        </Root>\n"
+					+ "    </Loggers>\n"
+					+ "</Configuration>\n";
+			Files.write(f, xml.getBytes(StandardCharsets.UTF_8));
+		} catch (IOException e) {
+			report.add(Report.Level.INFO, "setup", "could not write " + f + ": " + e);
+		}
+	}
+
+	/** Helium's own file, or Zalith's unmodified default (written on the version's first launch). */
+	private static boolean isReplaceableLogConfig(String xml) {
+		if (xml.contains(LOG_CONFIG_MARK)) return true;
+		String norm = xml.replaceAll("\\s+", "");
+		return norm.contains("<MarkerFiltermarker=\"NETWORK_PACKETS\"onMatch=\"DENY\"onMismatch=\"NEUTRAL\"/></filters>")
+				&& norm.contains("fileName=\"logs/latest.log\"") && !norm.contains("RegexFilter") && xml.length() < 2000;
 	}
 
 	/** Libraries that only Fabric Loader itself needs (loader, Mixin, ASM, mappings, remapper). */
